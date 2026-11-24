@@ -768,6 +768,10 @@ on conflict (key) do nothing;</textarea>
         </div>
 
         <div id="ci-repeat-alert" style="display:none;margin-bottom:8px"></div>
+        <label style="display:flex;align-items:flex-start;gap:10px;background:#FFF8E6;border:1.5px solid #C9A84C;border-radius:8px;padding:10px 12px;margin-bottom:10px;cursor:pointer;font-size:13px;color:#333;line-height:1.4">
+          <input type="checkbox" id="ci-tc" style="width:20px;height:20px;margin-top:1px;flex-shrink:0;accent-color:#1E407C">
+          <span><strong>Customer has accepted the parking terms &amp; conditions</strong> — they have read them and signed the key tag. *</span>
+        </label>
         <button class="btn primary" onclick="checkIn()">Check in vehicle</button>
       </div>
     </div>
@@ -2254,6 +2258,7 @@ function updateSpacePreview(){
   }
 }
 
+const TC_CURRENT_VERSION='v2-2026-11-24';   // keep in step with TC_VERSION in checkin.html and the tc_versions table
 async function checkIn(){
   let rawReg = document.getElementById('ci-reg')?.value||'';
   let reg = normaliseReg(rawReg);
@@ -2272,6 +2277,7 @@ async function checkIn(){
 
   if(!reg||!name){alertEl.innerHTML='<div class="alert warn">Registration and name are required.</div>';return;}
   if(!ret){alertEl.innerHTML='<div class="alert warn">Expected return date and time is required.</div>';return;}
+  if(!document.getElementById('ci-tc')?.checked){alertEl.innerHTML='<div class="alert warn">Please confirm the customer has accepted the terms &amp; conditions (tick the box above the Check in button).</div>';return;}
   // Validate format
   let valResult = validateReg(reg);
   if(!valResult.valid){ alertEl.innerHTML='<div class="alert warn">'+valResult.warning+'</div>'; return; }
@@ -2303,9 +2309,8 @@ async function checkIn(){
   try{
     // Check for repeat visit (checked-out record exists)
   let existingCI = await sbFetch('vehicles?reg=eq.'+encodeURIComponent(reg)+'&status=eq.checked-out&select=reg&limit=1');
-  let ciMethod = (existingCI&&existingCI.length>0) ? 'PATCH' : 'POST';
-  let ciUrl = ciMethod==='PATCH' ? 'vehicles?reg=eq.'+encodeURIComponent(reg) : 'vehicles';
-  await sbFetch(ciUrl,{method:ciMethod,body:JSON.stringify({
+  let isRepeatCI = !!(existingCI&&existingCI.length>0);
+  await writeVehicleRow(isRepeatCI, reg, {
       reg, name, phone:phone||null,
       email: document.getElementById('ci-email')?.value.trim()||null,
       vehicle_make: vMake, vehicle_model: vModel, vehicle_colour: vColour,
@@ -2319,6 +2324,7 @@ async function checkIn(){
       contractor_id: conId ? parseInt(conId) : null,
       contractor_name: conName||null,
       contractor_rate: conRate||null,
+      tc_accepted: true, tc_accepted_at: new Date().toISOString(), tc_version: TC_CURRENT_VERSION, tc_method: 'staff',
       move_log: JSON.stringify([{
         loc, date:checkinDate,
         note:'Check-in'+(conName?' → '+conName:''),
@@ -2326,7 +2332,7 @@ async function checkIn(){
         contractor_name: conName||null,
         rate: conRate||null
       }])
-    })});
+    });
     await loadData(true);
     hideLoading();
     // Count loyalty visits (including this one)
@@ -2350,6 +2356,7 @@ async function checkIn(){
       let el=document.getElementById(id); if(el) el.value='';
     });
     let ov=document.getElementById('ci-location-override'); if(ov) ov.value='auto';
+    let tcb=document.getElementById('ci-tc'); if(tcb) tcb.checked=false;
     let rp=document.getElementById('ci-repeat-alert'); if(rp) rp.style.display='none';
     populateCheckinDropdowns();
   }catch(e){
@@ -2564,6 +2571,9 @@ function showDetail(reg){
       ${costRowsHTML}
     </div>
 
+    <!-- T&C acceptance -->
+    ${isCM()?'':`<div id="tc-detail-${reg}" style="background:#f5f5f3;border-radius:8px;padding:9px 12px;margin-bottom:1rem;font-size:12px;color:#555">📄 Terms &amp; conditions: checking…</div>`}
+
     <!-- ✅ CHECKOUT SECTION -->
     <div style="background:#E8F5EE;border:2px solid #1D9E75;border-radius:12px;padding:14px 16px;margin-bottom:1rem">
       <div style="font-size:14px;font-weight:700;color:#0D5C39;margin-bottom:10px">✅ Check out vehicle</div>
@@ -2658,6 +2668,27 @@ function showDetail(reg){
 
   document.getElementById('detail-panel').style.display='block';
   document.getElementById('detail-panel').scrollIntoView({behavior:'smooth',block:'start'});
+  if(!isCM()) loadTcDetail(v);
+}
+
+// Shows whether (and when / which version) the guest accepted the T&C for this booking.
+async function loadTcDetail(v){
+  const el=document.getElementById('tc-detail-'+v.reg); if(!el) return;
+  const show=(ok,txt)=>{ if(!document.getElementById('tc-detail-'+v.reg)) return;
+    el.style.background=ok?'#EAF3DE':'#f5f5f3'; el.style.color=ok?'#27500A':'#555'; el.innerHTML='📄 Terms &amp; conditions: '+txt; };
+  try{
+    let r=null;
+    try{ let a=await sbFetch('vehicles?reg=eq.'+encodeURIComponent(v.reg)+'&select=tc_accepted,tc_accepted_at,tc_version,tc_method&limit=1'); r=a[0]||null; }catch(e){ r=null; }   // columns may not exist yet
+    // older bookings: look up the guest's original check-in request by its reference
+    if((!r||!r.tc_accepted_at) && v.ref_code){
+      try{ let a=await sbFetch('pending_checkins?ref_code=eq.'+encodeURIComponent(v.ref_code)+'&select=tc_accepted,tc_accepted_at&limit=1'); if(a[0]&&a[0].tc_accepted) r={...(r||{}),tc_accepted:true,tc_accepted_at:a[0].tc_accepted_at}; }catch(e){}
+    }
+    if(r&&r.tc_accepted){
+      show(true,'<strong>✓ Accepted</strong> '+(r.tc_method==='staff'?'— confirmed by staff at check-in (customer signed the key tag) on ':'by guest on ')+(r.tc_accepted_at?fmtDT(r.tc_accepted_at):'–')+(r.tc_version?' · version '+String(r.tc_version).replace(/[<>&"']/g,''):''));
+    } else {
+      show(false,'not recorded — booking made before terms were tracked (customer signs the key tag)');
+    }
+  }catch(e){ show(false,'could not load'); }
 }
 
 async function saveBookingEdit(reg){
@@ -3153,15 +3184,20 @@ async function getReportData(){
   if(type==='tc'){
     let tcData=[];
     try{
-      let url='pending_checkins?select=ref_code,reg,name,phone,email,tc_accepted_at,check_in_date,status&order=tc_accepted_at.desc&limit=2000';
-      if(fromF) url+='&tc_accepted_at=gte.'+fromF+'T00:00:00Z';
-      if(toF)   url+='&tc_accepted_at=lte.'+toF+'T23:59:59Z';
-      tcData=await sbFetch(url);
+      const tcQuery=cols=>{
+        let url='pending_checkins?select='+cols+'&order=tc_accepted_at.desc&limit=2000';
+        if(fromF) url+='&tc_accepted_at=gte.'+fromF+'T00:00:00Z';
+        if(toF)   url+='&tc_accepted_at=lte.'+toF+'T23:59:59Z';
+        return url;
+      };
+      const tcCols='ref_code,reg,name,phone,email,tc_accepted_at,check_in_date,status';
+      try{ tcData=await sbFetch(tcQuery(tcCols+',tc_version')); }
+      catch(e){ tcData=await sbFetch(tcQuery(tcCols)); }   // tc_version column not added yet
       if(!Array.isArray(tcData)) tcData=[];
     }catch(e){ tcData=[]; }
     let tcRows=tcData.map(r=>({ref:r.ref_code,reg:r.reg,name:r.name,phone:r.phone||'–',
       email:r.email||'–',accepted_at:r.tc_accepted_at?fmtDT(r.tc_accepted_at):'–',
-      check_in:r.check_in_date?fmtD(r.check_in_date):'–',status:r.status||'–'
+      check_in:r.check_in_date?fmtD(r.check_in_date):'–',status:r.status||'–',tc_version:r.tc_version||'–'
     }));
     return{type,rows:tcRows};
   }
@@ -3171,7 +3207,7 @@ async function getReportData(){
 
 
 function getReportHeaders(type){
-  if(type==='tc') return ['Ref','Reg','Name','Phone','Email','T&C accepted at','Check-in','Status'];
+  if(type==='tc') return ['Ref','Reg','Name','Phone','Email','T&C accepted at','T&C version','Check-in','Status'];
   if(type==='monthly') return ['Month','Vehicles','Hotel nights','Cont. nights','Cont. cost','Contractors'];
   if(type==='monthly-detail') return ['Reg','Customer','Room','Status','Check-in','Expected out','Actual out','Hotel nights','Contractor nights','Total nights','Contractor cost','Contractor'];
   if(type==='contractor') return ['Reg','Customer','Contractor','Rate/night','Status','Check-in','Sent to Contractor','Returned from Contractor','Seg. from (clipped)','Seg. to (clipped)','Nights (in period)','Cost (in period)','Checkout date','Actual check-out'];
@@ -3182,7 +3218,7 @@ function getReportHeaders(type){
 function rowToArray(row,type){
   let fmt=v=>v!=null?'£'+(+v).toFixed(2):'£0.00';
   let fd=v=>v?fmtD(v):'–';
-  if(type==='tc') return [row.ref,row.reg,row.name,row.phone,row.email,row.accepted_at,row.check_in,row.status];
+  if(type==='tc') return [row.ref,row.reg,row.name,row.phone,row.email,row.accepted_at,row.tc_version,row.check_in,row.status];
   if(type==='monthly') return [row.month,row.vehicles,row.hotelNights,row.contNights,fmt(row.contCost),row.contractors];
   if(type==='monthly-detail') return [
     row.reg, row.name, row.room||'–', row.status,
@@ -5167,7 +5203,10 @@ function printQR(){
 
 async function loadPending(){
   try{
-    let rows = await sbFetch('pending_checkins?status=eq.pending&order=submitted_at.desc&select=id,ref_code,reg,name,phone,email,room_number,check_in_date,return_date,vehicle_make,vehicle_model,vehicle_colour,status,submitted_at');
+    const pcBase='id,ref_code,reg,name,phone,email,room_number,check_in_date,return_date,vehicle_make,vehicle_model,vehicle_colour,status,submitted_at,tc_accepted,tc_accepted_at';
+    let rows;
+    try{ rows = await sbFetch('pending_checkins?status=eq.pending&order=submitted_at.desc&select='+pcBase+',tc_version'); }
+    catch(e){ rows = await sbFetch('pending_checkins?status=eq.pending&order=submitted_at.desc&select='+pcBase); }   // tc_version column not added yet
     pendingData = rows||[];
     renderPending();
     // Update badge
@@ -5211,7 +5250,7 @@ function renderPending(){
           <div style="font-size:12px;color:#555">${submitted}</div>
           <div style="font-size:11px;margin-top:4px">
             <span style="background:#EAF3DE;color:#27500A;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:500">
-              T&amp;C ${p.tc_accepted?'✓ Accepted':'Not accepted'}
+              T&amp;C ${p.tc_accepted?'✓ Accepted'+(p.tc_version?' ('+p.tc_version+')':''):'Not accepted'}
             </span>
           </div>
         </div>
@@ -5276,6 +5315,21 @@ function editPending(id){
   if(el) el.style.display = el.style.display==='none' ? 'block' : 'none';
 }
 
+// Writes the booking row. If the database has not had the tc_* columns added yet, retries without them so approvals never fail.
+async function writeVehicleRow(isRepeat, reg, data){
+  const attempt = d => isRepeat
+    ? sbFetch('vehicles?reg=eq.'+encodeURIComponent(reg),{method:'PATCH',body:JSON.stringify(d)})
+    : sbFetch('vehicles',{method:'POST',body:JSON.stringify(d)});
+  try{ return await attempt(data); }
+  catch(e){
+    if(/tc_(accepted|version|method)/.test((e&&e.message)||'')){
+      const d={...data}; delete d.tc_accepted; delete d.tc_accepted_at; delete d.tc_version; delete d.tc_method;
+      return await attempt(d);
+    }
+    throw e;
+  }
+}
+
 async function approvePending(id, reg){
   let p = pendingData.find(x=>String(x.id)===String(id));
   if(!p) return;
@@ -5309,16 +5363,12 @@ async function approvePending(id, reg){
       status:'active',
       ref_code:p.ref_code||null,
       package_type:p.type,
+      tc_accepted:!!p.tc_accepted, tc_accepted_at:p.tc_accepted_at||null, tc_version:p.tc_version||null, tc_method:p.tc_accepted?'guest_form':null,   // terms the guest ticked on the check-in page
       move_log:JSON.stringify([{loc,date:p.check_in_date||td,note:'Approved from guest self check-in (ref: '+p.ref_code+') — repeat visit',contractor_id:null,contractor_name:null,rate:null}])
     };
 
-    if(isRepeatVisit){
-      // UPDATE existing checked-out record with new booking details
-      await sbFetch('vehicles?reg=eq.'+encodeURIComponent(p.reg),{method:'PATCH',body:JSON.stringify(vehicleData)});
-    } else {
-      // INSERT new record (first-time visit)
-      await sbFetch('vehicles',{method:'POST',body:JSON.stringify(vehicleData)});
-    }
+    // repeat visit → UPDATE the checked-out row; first visit → INSERT
+    await writeVehicleRow(isRepeatVisit, p.reg, vehicleData);
     await sbFetch('pending_checkins?id=eq.'+id,{method:'PATCH',body:JSON.stringify({status:'approved',reviewed_at:new Date().toISOString(),reviewed_by:currentUser?currentUser.username:'staff'})});
     await loadData(true);
     await loadPending();
@@ -5374,6 +5424,7 @@ async function approveEdited(id){
       vehicle_colour:p.vehicle_colour||null,
       ref_code:p.ref_code||null,
       package_type:type,
+      tc_accepted:!!p.tc_accepted, tc_accepted_at:p.tc_accepted_at||null, tc_version:p.tc_version||null, tc_method:p.tc_accepted?'guest_form':null,
       current_location_start:cin,
       hotel_days:0,contractor_days:0,
       contractor_id:null,contractor_name:null,contractor_rate:null,
@@ -5381,11 +5432,7 @@ async function approveEdited(id){
       status:'active',
       move_log:JSON.stringify([{loc,date:cin,note:'Approved (edited) from guest self check-in (ref: '+(p.ref_code||'')+')',contractor_id:null,contractor_name:null,rate:null}])
     };
-    if(isRepeatE){
-      await sbFetch('vehicles?reg=eq.'+encodeURIComponent(reg),{method:'PATCH',body:JSON.stringify(editedData)});
-    } else {
-      await sbFetch('vehicles',{method:'POST',body:JSON.stringify(editedData)});
-    }
+    await writeVehicleRow(isRepeatE, reg, editedData);
     await sbFetch('pending_checkins?id=eq.'+id,{method:'PATCH',body:JSON.stringify({status:'approved',reviewed_at:new Date().toISOString(),reviewed_by:currentUser?currentUser.username:'staff'})});
     await loadData(true);
     await loadPending();

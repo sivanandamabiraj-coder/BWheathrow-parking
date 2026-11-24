@@ -41,9 +41,10 @@ input.e,select.e{border-color:var(--err)}
 .r3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:36px}
 .em{font-size:11px;color:var(--err);margin-top:3px;display:none}.em.on{display:block}
-.tc-box{max-height:175px;overflow-y:auto;background:#f9fafc;border:1.5px solid var(--border);border-radius:8px;padding:12px;font-size:12px;color:#444;line-height:1.7;margin-bottom:11px}
+.tc-box{max-height:280px;overflow-y:auto;background:#f9fafc;border:1.5px solid var(--border);border-radius:8px;padding:12px;font-size:12px;color:#444;line-height:1.7;margin-bottom:11px}
 .tc-box h4{font-size:13px;font-weight:700;color:var(--navy);margin-bottom:7px}
-.tc-box ul{padding-left:1.2rem;margin-bottom:7px}
+.tc-box ul,.tc-box ol{padding-left:1.2rem;margin-bottom:7px}
+.tc-box h5{font-size:12px;font-weight:700;color:var(--navy);margin:12px 0 6px}
 .tc-row{display:flex;align-items:flex-start;gap:10px;padding:11px;background:var(--cream);border-radius:8px;border:1.5px solid var(--gold);cursor:pointer}
 .tc-row input[type=checkbox]{opacity:0;position:absolute;width:0;height:0;pointer-events:none}
 .tc-check-box{width:22px;height:22px;border:2px solid var(--navy);border-radius:5px;background:#fff;flex-shrink:0;margin-top:1px;display:flex;align-items:center;justify-content:center;transition:all .2s;cursor:pointer}
@@ -159,7 +160,7 @@ select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
       <h4>Best Western Ariel Hotel — Long-Stay Parking Agreement</h4>
       <p>Please take a few minutes to read the following disclaimer, as you are leaving your vehicle on our premises for the duration of your stay.</p>
       <p style="font-weight:700;color:#1E407C;margin:10px 0 8px">PLEASE BE ADVISED THAT YOUR VEHICLE MAY BE MOVED TO A LONG TERM PARKING WHILST YOU ARE AWAY</p>
-      <ul>
+      <ol>
         <li>I agree that my vehicle may be moved off-site to a long term parking area.</li>
         <li>I agree that the proprietors accept no responsibility for the loss or damage to the vehicle or other property unless caused by their negligence or wilful default or that of the sub-contractors (if any).</li>
         <li>I agree that the proprietors shall not be responsible for any economic or consequential loss resulting from this arrangement.</li>
@@ -171,8 +172,24 @@ select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
         <li>We may not be able to move your car in the event of the following: flat battery, flat tyre, you have to give the Hotel crook lock key or an immobiliser code, etc.</li>
         <li>In case of flat battery on return, we will do our best to help you to restart your car by providing jump leads, but it must be done in your presence. The hotel will not be held responsible for damage caused by or as a result of wildlife and weather conditions.</li>
         <li>If you need to change your return date, please contact the Hotel before returning.</li>
-      </ul>
+      </ol>
+      <h5>Off-site transfer, vehicle condition &amp; complaints</h5>
+      <ol start="12">
+        <li>Vehicles will be transferred from the hotel to an off-site car park by our third-party parking provider, <strong>Siyaram Parking Ltd</strong>. Vehicles may be parked at any of the locations listed in clause 16 below.</li>
+        <li>Customers are required to take clear photographs of their vehicle, showing its overall condition, before handing over their car keys to the hotel reception. Customers must retain these photographs as evidence of the vehicle's condition at the time of handover.
+          <p style="margin:6px 0 0">In the event of a complaint relating to vehicle damage or condition, customers must provide the photographs taken before handover as supporting evidence to Siyaram Parking Ltd. Failure to provide the required photographs will result in the complaint being disregarded on the grounds of non-compliance with these Terms &amp; Conditions, subject to applicable law.</p></li>
+        <li>Any complaints or concerns relating to vehicle damage or other issues must be reported to hotel staff immediately upon the customer's return and before leaving the Best Western hotel premises. Customers must allow hotel staff and the third-party parking provider (Siyaram Parking Ltd) the opportunity to inspect the vehicle and record the complaint before departure.</li>
+        <li>Complaints received after the customer has left the hotel premises will not be entertained and will be rejected, subject to applicable law.</li>
+        <li>Vehicles may be moved to any of the following car parks, depending on availability and operational requirements:
+          <ul style="margin:6px 0 0">
+            <li>Capital Place – UB3 5AN (approximately 0.2 miles from the hotel)</li>
+            <li>City Hotel – UB3 5DX (approximately 0.9 miles from the hotel)</li>
+            <li>Novotel Hotel – UB3 5AP (approximately 0.7 miles from the hotel)</li>
+            <li>IBIS Hotel – UB3 5AY (approximately 0.7 miles from the hotel)</li>
+          </ul></li>
+      </ol>
       <p style="margin-top:10px">By ticking below you confirm you have read, understood and agree to these terms, and that all information provided is accurate.</p>
+      <p style="margin-top:6px;font-size:11px;color:#888">Terms version 2 · 24 November 2026</p>
     </div>
     <div class="tc-row" onclick="let cb=document.getElementById('f-tc');cb.checked=!cb.checked;syncTCVisual();" style="cursor:pointer">
       <input type="checkbox" id="f-tc" style="display:none">
@@ -341,6 +358,7 @@ function popReview(){
   document.getElementById('r-veh').textContent=[col,make,model].filter(Boolean).join(' ')||'–';
 }
 
+const TC_VERSION='v2-2026-11-24';   // bump whenever the terms wording changes (and add the new text to tc_versions)
 async function submitAll(){
   let btn=document.getElementById('sub-btn');
   btn.disabled=true; btn.innerHTML='<span class="spin"></span> Submitting...';
@@ -358,10 +376,7 @@ async function submitAll(){
   let room=document.getElementById('f-room').value.trim();
   let ref=genRef(), now=new Date().toISOString();
   try{
-    let r=await fetch(SB_URL+'/rest/v1/pending_checkins',{
-      method:'POST',
-      headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
-      body:JSON.stringify({
+    let payload={
         ref_code:ref, reg, name, phone,
         email:email||null,
         vehicle_make:make||null,
@@ -372,10 +387,20 @@ async function submitAll(){
         room_number:room||null,
         tc_accepted:true,
         tc_accepted_at:now,
+        tc_version:TC_VERSION,   // which wording the guest agreed to
         status:'pending',
         submitted_at:now
-      })
+    };
+    const post=body=>fetch(SB_URL+'/rest/v1/pending_checkins',{
+      method:'POST',
+      headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
+      body:JSON.stringify(body)
     });
+    let r=await post(payload);
+    if(!r.ok && r.status===400){            // database not yet updated with the tc_version column → never block the guest
+      let t=await r.clone().text();
+      if(/tc_version/.test(t)){ delete payload.tc_version; r=await post(payload); }
+    }
     if(!r.ok){
       let errText=await r.text();
       let errMsg='';
