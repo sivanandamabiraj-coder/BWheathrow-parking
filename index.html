@@ -258,6 +258,8 @@
     main{padding:.6rem .7rem 1rem}
     .metrics{grid-template-columns:repeat(2,1fr)}
   }
+.adm-only{display:none}
+body.is-admin th.adm-only{display:table-cell}
 </style>
 </head>
 <body>
@@ -830,13 +832,14 @@ on conflict (key) do nothing;</textarea>
             <thead id="active-thead"><tr>
               <th style="width:32px"><input type="checkbox" id="select-all-chk" onchange="toggleSelectAll(this)" title="Select all"></th>
               <th style="width:85px">Reg</th><th style="width:110px">Name</th>
+              <th class="adm-only" style="width:170px">Email</th>
               <th style="width:150px">Location / Contractor</th>
               <th style="width:80px">Check-in</th><th style="width:80px">Return</th>
               <th style="width:50px">Nights</th>
               <th style="width:90px">Cont. cost</th>
               <th style="width:180px" class="cm-hide">Move</th><th style="width:80px" class="cm-hide">Actions</th>
             </tr></thead>
-            <tbody id="active-tbody"><tr><td colspan="10" style="text-align:center;padding:2rem;color:#aaa">Loading...</td></tr></tbody>
+            <tbody id="active-tbody"><tr><td colspan="11" style="text-align:center;padding:2rem;color:#aaa">Loading...</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -868,6 +871,7 @@ on conflict (key) do nothing;</textarea>
           <table>
             <thead><tr>
               <th style="width:85px">Reg</th><th class="cm-hide" style="width:100px">Name</th>
+              <th class="adm-only" style="width:170px">Email</th>
               <th style="width:90px">Check-in</th><th style="width:90px">Check-out</th>
               <th style="width:65px">Hotel nights</th>
               <th style="width:65px">Cont. nights</th><th style="width:80px">Cont. cost</th>
@@ -1632,6 +1636,7 @@ async function checkRegInDB(reg){
     return (rows&&rows.length>0) ? rows[0] : null;
   }catch(e){ return null; } // fail silently — don't block check-in if check fails
 }
+function isAdminUser(){ return !!(currentUser && currentUser.role==='admin'); }
 function isCM(){ return currentUser&&currentUser.role==='contractor_manager'; }
 function todayDT(){return new Date().toISOString();} // full ISO datetime for comparisons with datetime fields
 function nowLocal(){let d=new Date();d.setSeconds(0,0);return d.toISOString().slice(0,16);}
@@ -2813,7 +2818,7 @@ function renderActive(){
     `<div style="padding:8px 12px;border-right:1px solid #eee"><div style="font-size:10px;color:#888">Forecast contractor cost</div><div style="font-size:16px;font-weight:700;color:#EF9F27">£${stripForecast.toFixed(2)}</div></div>`+
     `<div style="padding:8px 12px"><div style="font-size:10px;color:#888">Off-site nights (to date)</div><div style="font-size:15px;font-weight:600;color:#633806">${stripContN}</div></div>`;
 
-  if(!list.length){tbody.innerHTML='<tr><td colspan="10" style="text-align:center;padding:2rem;color:#aaa">No active vehicles</td></tr>';return;}
+  if(!list.length){tbody.innerHTML='<tr><td colspan="11" style="text-align:center;padding:2rem;color:#aaa">No active vehicles</td></tr>';return;}
   let{daily,long}=hotelCounts();
   tbody.innerHTML=list.map(v=>{
     let nights=Math.max(0,nightsApart(v.check_in_date,td));
@@ -2841,6 +2846,7 @@ function renderActive(){
         ${transitBadge}
       </td>
       <td style="overflow:hidden;text-overflow:ellipsis">${isCM()?'<span style="color:#ccc">●●●●●●</span>':v.name}</td>
+      ${isAdminUser()?'<td style="font-size:11px;word-break:break-all">'+(v.email?String(v.email).replace(/[<>&"\']/g,''):'<span style="color:#bbb">–</span>')+'</td>':''}
       <td>
         <span class="badge ${v.location}" style="display:block;margin-bottom:2px">${v.location==='hotel'?'Hotel':'Off-site'}</span>
         ${v.location==='contractor'&&v.contractor_name?'<span style="font-size:10px;color:#633806;font-weight:500">'+v.contractor_name+'</span>':''}
@@ -2954,7 +2960,7 @@ function renderHistory(){
   );
 
   let tbody=document.getElementById('history-tbody');
-  if(!filtered.length){tbody.innerHTML='<tr><td colspan="9" style="text-align:center;padding:2rem;color:#aaa">No completed bookings yet</td></tr>';return;}
+  if(!filtered.length){tbody.innerHTML='<tr><td colspan="10" style="text-align:center;padding:2rem;color:#aaa">No completed bookings yet</td></tr>';return;}
 
   let totalHotelNights=0, totalContNights=0, totalContCost=0;
 
@@ -2967,6 +2973,7 @@ function renderHistory(){
     return`<tr>
       <td><strong>${r.reg}</strong>${r.ref_code?'<br><span style="font-size:10px;color:#0C447C">'+r.ref_code+'</span>':''}${(()=>{let cnt=[...vehicles,...historyData].filter(v=>v.reg===r.reg).length;return cnt>=2?'<br>'+renderLoyaltyBadge(cnt):'';})()}</td>
       <td class="cm-hide">${isCM()?'<span style="color:#ccc">●●●●●●</span>':r.name}</td>
+      ${isAdminUser()?'<td style="font-size:11px;word-break:break-all">'+(r.email?String(r.email).replace(/[<>&"\']/g,''):'<span style="color:#bbb">–</span>')+'</td>':''}
       <td>${fmtDT(r.check_in_date)}</td>
       <td>${fmtDT(r.check_out_date)}</td>
       <td style="text-align:center">${e.hd}</td>
@@ -2981,7 +2988,7 @@ function renderHistory(){
     </tr>`;
   }).join('') +
   `<tr style="background:#f5f5f3;font-weight:600;border-top:2px solid #ddd">
-    <td colspan="4" style="padding:10px">Totals (${filtered.length} bookings)</td>
+    <td colspan="${isAdminUser()?5:4}" style="padding:10px">Totals (${filtered.length} bookings)</td>
     <td style="text-align:center">${totalHotelNights}</td>
     <td style="text-align:center">${totalContNights}</td>
     <td style="color:#633806">£${totalContCost.toFixed(2)}</td>
@@ -5634,6 +5641,7 @@ function buildReceiptHTML(v, mode){
           <div style="font-size:11px;color:#888;margin-bottom:2px">Customer</div>
           <div style="font-size:15px;font-weight:600">${v.name}</div>
           <div style="font-size:12px;color:#888">${v.phone||''}${v.room_number?' · Room '+v.room_number:''}</div>
+          ${isAdminUser()&&v.email?'<div style="font-size:12px;color:#888;word-break:break-all">'+String(v.email).replace(/[<>&"\']/g,'')+'</div>':''}
         </div>
       </div>
 
@@ -6186,6 +6194,7 @@ function finishLogin(u){
 
 function doLogout(){
   currentUser=null;
+  document.body.classList.remove('is-admin');
   localStorage.removeItem('heathrow_user');
   clearInterval(_2faTimerInterval);
   _pending2FAUser=null; _2faCode=null;
@@ -6202,6 +6211,7 @@ function doLogout(){
 function applyRoleUI(){
   if(!currentUser)return;
   let role=currentUser.role;
+  document.body.classList.toggle('is-admin', role==='admin');
   // Badge
   let roleLabel={staff:'Staff',manager:'Manager',admin:'Admin',contractor_manager:'Contractor Mgr'}[role]||role;
   let roleColor={staff:'#888',manager:'#185FA5',admin:'#639922',contractor_manager:'#633806'}[role]||'#888';
